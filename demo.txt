@@ -1,0 +1,1155 @@
+import React, { useEffect, useState } from "react";
+import {
+  Plus,
+  Edit,
+  Trash2,
+  Search,
+  Calendar,
+  Clock,
+  Users,
+  Building,
+  Settings,
+  RefreshCw,
+  Save,
+  CheckCircle,
+  Eye,
+  Grid,
+  List,
+  UserCheck,
+  CalendarDays,
+  Zap,
+} from "lucide-react";
+
+interface WorkingHours {
+  startTime: string;
+  endTime: string;
+  breakStart: string;
+  breakEnd: string;
+  workingDays: string[];
+}
+
+interface FacultyAvailability {
+  facultyId: string;
+  facultyName: string;
+  availableSlots: TimeSlot[];
+  unavailableSlots: TimeSlot[];
+}
+
+interface TimeSlot {
+  day: string;
+  startTime: string;
+  endTime: string;
+  reason?: string;
+}
+
+interface Classroom {
+  _id: string;
+  name: string;
+  type:
+    | "Lecture Hall"
+    | "Computer Lab"
+    | "Chemistry Lab"
+    | "Physics Lab"
+    | "Library";
+  capacity: number;
+  location: string;
+  equipment: string[];
+  isAvailable: boolean;
+}
+
+interface SubjectConstraint {
+  subjectId: string;
+  subjectName: string;
+  lectureHours: number;
+  labHours: number;
+  preferredDays: string[];
+  preferredTimeSlots: string[];
+}
+
+interface TimetableEntry {
+  _id: string;
+  day: string;
+  timeSlot: string;
+  subject: string;
+  subjectCode: string;
+  faculty: string;
+  facultyId: string;
+  classroom: string;
+  classroomId: string;
+  batch: string;
+  section: string;
+  type: "Lecture" | "Lab" | "Tutorial";
+  isSubstituted: boolean;
+  substituteFaculty?: string;
+  substituteFacultyId?: string;
+  status: "Active" | "Cancelled" | "Substituted";
+}
+
+interface Substitution {
+  _id: string;
+  originalFaculty: string;
+  substituteFaculty: string;
+  date: string;
+  timeSlot: string;
+  subject: string;
+  reason: string;
+  status: "Pending" | "Approved" | "Rejected";
+}
+
+const TimetablesPage: React.FC = () => {
+  const [activeTab, setActiveTab] = useState<
+    "setup" | "timetable" | "substitutions" | "views"
+  >("setup");
+  const [search, setSearch] = useState("");
+  const [filterDay, setFilterDay] = useState("");
+  const [filterFaculty, setFilterFaculty] = useState("");
+  const [filterClassroom] = useState("");
+  const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
+  const [, setShowForm] = useState(false);
+  const [,] = useState<string | null>(null);
+
+  // Working Hours Configuration
+  const [workingHours, setWorkingHours] = useState<WorkingHours>({
+    startTime: "09:00",
+    endTime: "17:00",
+    breakStart: "12:00",
+    breakEnd: "13:00",
+    workingDays: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"],
+  });
+
+  // Mock data
+  const mockFacultyAvailability: FacultyAvailability[] = [
+    {
+      facultyId: "1",
+      facultyName: "Dr. John Smith",
+      availableSlots: [
+        { day: "Monday", startTime: "09:00", endTime: "17:00" },
+        { day: "Tuesday", startTime: "09:00", endTime: "17:00" },
+        { day: "Wednesday", startTime: "09:00", endTime: "17:00" },
+        { day: "Thursday", startTime: "09:00", endTime: "17:00" },
+        { day: "Friday", startTime: "09:00", endTime: "17:00" },
+      ],
+      unavailableSlots: [
+        {
+          day: "Monday",
+          startTime: "14:00",
+          endTime: "15:00",
+          reason: "Research Meeting",
+        },
+      ],
+    },
+    {
+      facultyId: "2",
+      facultyName: "Prof. Jane Doe",
+      availableSlots: [
+        { day: "Monday", startTime: "10:00", endTime: "16:00" },
+        { day: "Tuesday", startTime: "09:00", endTime: "17:00" },
+        { day: "Wednesday", startTime: "10:00", endTime: "16:00" },
+        { day: "Thursday", startTime: "09:00", endTime: "17:00" },
+        { day: "Friday", startTime: "10:00", endTime: "16:00" },
+      ],
+      unavailableSlots: [],
+    },
+  ];
+
+  const mockClassrooms: Classroom[] = [
+    {
+      _id: "1",
+      name: "Lecture Hall A",
+      type: "Lecture Hall",
+      capacity: 100,
+      location: "Building 1, Floor 2",
+      equipment: ["Projector", "Whiteboard", "Sound System"],
+      isAvailable: true,
+    },
+    {
+      _id: "2",
+      name: "Computer Lab 1",
+      type: "Computer Lab",
+      capacity: 30,
+      location: "Building 2, Floor 1",
+      equipment: ["30 Computers", "Projector", "Network"],
+      isAvailable: true,
+    },
+    {
+      _id: "3",
+      name: "Chemistry Lab",
+      type: "Chemistry Lab",
+      capacity: 25,
+      location: "Building 3, Floor 1",
+      equipment: ["Lab Equipment", "Safety Gear", "Ventilation"],
+      isAvailable: true,
+    },
+  ];
+
+  const mockSubjectConstraints: SubjectConstraint[] = [
+    {
+      subjectId: "1",
+      subjectName: "Data Structures",
+      lectureHours: 3,
+      labHours: 2,
+      preferredDays: ["Monday", "Wednesday", "Friday"],
+      preferredTimeSlots: ["09:00-10:00", "10:00-11:00", "11:00-12:00"],
+    },
+    {
+      subjectId: "2",
+      subjectName: "Database Management",
+      lectureHours: 3,
+      labHours: 1,
+      preferredDays: ["Tuesday", "Thursday"],
+      preferredTimeSlots: ["14:00-15:00", "15:00-16:00", "16:00-17:00"],
+    },
+  ];
+
+  const mockTimetableEntries: TimetableEntry[] = [
+    {
+      _id: "1",
+      day: "Monday",
+      timeSlot: "09:00-10:00",
+      subject: "Data Structures",
+      subjectCode: "CS201",
+      faculty: "Dr. John Smith",
+      facultyId: "1",
+      classroom: "Lecture Hall A",
+      classroomId: "1",
+      batch: "BTech CSE 2024",
+      section: "Section A",
+      type: "Lecture",
+      isSubstituted: false,
+      status: "Active",
+    },
+    {
+      _id: "2",
+      day: "Monday",
+      timeSlot: "10:00-11:00",
+      subject: "Data Structures Lab",
+      subjectCode: "CS201L",
+      faculty: "Dr. John Smith",
+      facultyId: "1",
+      classroom: "Computer Lab 1",
+      classroomId: "2",
+      batch: "BTech CSE 2024",
+      section: "Section A",
+      type: "Lab",
+      isSubstituted: false,
+      status: "Active",
+    },
+    {
+      _id: "3",
+      day: "Tuesday",
+      timeSlot: "14:00-15:00",
+      subject: "Database Management",
+      subjectCode: "CS301",
+      faculty: "Prof. Jane Doe",
+      facultyId: "2",
+      classroom: "Lecture Hall A",
+      classroomId: "1",
+      batch: "BTech CSE 2024",
+      section: "Section B",
+      type: "Lecture",
+      isSubstituted: true,
+      substituteFaculty: "Dr. Mike Johnson",
+      substituteFacultyId: "3",
+      status: "Substituted",
+    },
+  ];
+
+  const mockSubstitutions: Substitution[] = [
+    {
+      _id: "1",
+      originalFaculty: "Dr. John Smith",
+      substituteFaculty: "Dr. Mike Johnson",
+      date: "2024-02-15",
+      timeSlot: "09:00-10:00",
+      subject: "Data Structures",
+      reason: "Medical Leave",
+      status: "Approved",
+    },
+    {
+      _id: "2",
+      originalFaculty: "Prof. Jane Doe",
+      substituteFaculty: "Dr. Sarah Wilson",
+      date: "2024-02-16",
+      timeSlot: "14:00-15:00",
+      subject: "Database Management",
+      reason: "Conference Attendance",
+      status: "Pending",
+    },
+  ];
+
+  const days = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"];
+  const timeSlots = [
+    "09:00-10:00",
+    "10:00-11:00",
+    "11:00-12:00",
+    "12:00-13:00",
+    "13:00-14:00",
+    "14:00-15:00",
+    "15:00-16:00",
+    "16:00-17:00",
+  ];
+
+  useEffect(() => {
+    loadData();
+  }, [activeTab, search, filterDay, filterFaculty, filterClassroom]);
+
+  function loadData() {
+    // Simulate data loading
+  }
+
+
+  function handleSubstitution(
+    substitutionId: string,
+    action: "approve" | "reject"
+  ) {
+    // Handle substitution approval/rejection
+    console.log(`Substitution ${substitutionId} ${action}d`);
+  }
+
+  const filteredTimetableEntries = mockTimetableEntries.filter((entry) => {
+    const matchesSearch =
+      !search ||
+      entry.subject.toLowerCase().includes(search.toLowerCase()) ||
+      entry.faculty.toLowerCase().includes(search.toLowerCase()) ||
+      entry.classroom.toLowerCase().includes(search.toLowerCase());
+
+    const matchesDay = !filterDay || entry.day === filterDay;
+    const matchesFaculty = !filterFaculty || entry.facultyId === filterFaculty;
+    const matchesClassroom =
+      !filterClassroom || entry.classroomId === filterClassroom;
+
+    return matchesSearch && matchesDay && matchesFaculty && matchesClassroom;
+  });
+
+  return (
+    <div className="space-y-6">
+      {/* Header */}
+      <div className="flex justify-between items-center">
+        <div>
+          <h1 className="text-2xl font-semibold">Timetable Management</h1>
+          <p className="text-gray-600">
+            Comprehensive schedule management and optimization system
+          </p>
+        </div>
+        <button
+          onClick={() => setShowForm(true)}
+          className="bg-blue-600 text-white px-4 py-2 rounded-lg flex items-center gap-2"
+        >
+          <Plus className="w-4 h-4" />
+          Add Entry
+        </button>
+      </div>
+
+      {/* Tabs */}
+      <div className="bg-white rounded-lg shadow-sm border">
+        <div className="border-b border-gray-200">
+          <nav className="-mb-px flex space-x-8 px-6">
+            {[
+              { id: "setup", label: "Setup & Configuration", icon: Settings },
+              { id: "timetable", label: "Timetable View", icon: Calendar },
+              { id: "substitutions", label: "Substitutions", icon: UserCheck },
+              { id: "views", label: "Dynamic Views", icon: Eye },
+            ].map((tab) => {
+              const Icon = tab.icon;
+              return (
+                <button
+                  key={tab.id}
+                  onClick={() => setActiveTab(tab.id as any)}
+                  className={`flex items-center gap-2 py-4 px-1 border-b-2 font-medium text-sm ${
+                    activeTab === tab.id
+                      ? "border-blue-500 text-blue-600"
+                      : "border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300"
+                  }`}
+                >
+                  <Icon className="w-4 h-4" />
+                  {tab.label}
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+
+        {/* Content */}
+        <div className="p-6">
+          {activeTab === "setup" && (
+            <div className="space-y-6">
+              {/* Working Hours Configuration */}
+              <div className="bg-white border border-gray-200 rounded-lg p-6">
+                <h3 className="text-lg font-semibold text-gray-900 mb-4">
+                  Working Hours & Days Configuration
+                </h3>
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                      Start Time
+                    </label>
+                    <input
+                      type="time"
+                      value={workingHours.startTime}
+                      onChange={(e) =>
+                        setWorkingHours({
+                          ...workingHours,
+                          startTime: e.target.value,
+                        })
+                      }
+                      className="w-full border border-gray-300 rounded-md px-3 py-2 focus:outline-none focus:ring-blue-500 focus:border-blue-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                      End Time
+                    </label>
+                    <input
+                      type="time"
+                      value={workingHours.endTime}
+                      onChange={(e) =>
+                        setWorkingHours({
+                          ...workingHours,
+                          endTime: e.target.value,
+                        })
+                      }
+                      className="w-full border border-gray-300 rounded-md px-3 py-2 focus:outline-none focus:ring-blue-500 focus:border-blue-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                      Break Start
+                    </label>
+                    <input
+                      type="time"
+                      value={workingHours.breakStart}
+                      onChange={(e) =>
+                        setWorkingHours({
+                          ...workingHours,
+                          breakStart: e.target.value,
+                        })
+                      }
+                      className="w-full border border-gray-300 rounded-md px-3 py-2 focus:outline-none focus:ring-blue-500 focus:border-blue-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                      Break End
+                    </label>
+                    <input
+                      type="time"
+                      value={workingHours.breakEnd}
+                      onChange={(e) =>
+                        setWorkingHours({
+                          ...workingHours,
+                          breakEnd: e.target.value,
+                        })
+                      }
+                      className="w-full border border-gray-300 rounded-md px-3 py-2 focus:outline-none focus:ring-blue-500 focus:border-blue-500"
+                    />
+                  </div>
+                </div>
+                <div className="mt-4">
+                  <label className="block text-sm font-medium text-gray-700 mb-2">
+                    Working Days
+                  </label>
+                  <div className="flex flex-wrap gap-2">
+                    {days.map((day) => (
+                      <label key={day} className="flex items-center">
+                        <input
+                          type="checkbox"
+                          checked={workingHours.workingDays.includes(day)}
+                          onChange={(e) => {
+                            if (e.target.checked) {
+                              setWorkingHours({
+                                ...workingHours,
+                                workingDays: [...workingHours.workingDays, day],
+                              });
+                            } else {
+                              setWorkingHours({
+                                ...workingHours,
+                                workingDays: workingHours.workingDays.filter(
+                                  (d) => d !== day
+                                ),
+                              });
+                            }
+                          }}
+                          className="mr-2"
+                        />
+                        <span className="text-sm">{day}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* Faculty Availability */}
+              <div className="bg-white border border-gray-200 rounded-lg p-6">
+                <h3 className="text-lg font-semibold text-gray-900 mb-4">
+                  Faculty Availability Management
+                </h3>
+                <div className="space-y-4">
+                  {mockFacultyAvailability.map((faculty) => (
+                    <div
+                      key={faculty.facultyId}
+                      className="border border-gray-200 rounded-lg p-4"
+                    >
+                      <div className="flex justify-between items-start mb-3">
+                        <h4 className="font-medium text-gray-900">
+                          {faculty.facultyName}
+                        </h4>
+                        <button className="text-blue-600 hover:text-blue-900">
+                          <Edit className="w-4 h-4" />
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div>
+                          <h5 className="text-sm font-medium text-green-600 mb-2">
+                            Available Slots
+                          </h5>
+                          <div className="space-y-1">
+                            {faculty.availableSlots.map((slot, index) => (
+                              <div
+                                key={index}
+                                className="text-sm text-gray-600"
+                              >
+                                {slot.day}: {slot.startTime} - {slot.endTime}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                        <div>
+                          <h5 className="text-sm font-medium text-red-600 mb-2">
+                            Unavailable Slots
+                          </h5>
+                          <div className="space-y-1">
+                            {faculty.unavailableSlots.map((slot, index) => (
+                              <div
+                                key={index}
+                                className="text-sm text-gray-600"
+                              >
+                                {slot.day}: {slot.startTime} - {slot.endTime} (
+                                {slot.reason})
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Classroom Management */}
+              <div className="bg-white border border-gray-200 rounded-lg p-6">
+                <h3 className="text-lg font-semibold text-gray-900 mb-4">
+                  Classroom & Lab Management
+                </h3>
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {mockClassrooms.map((classroom) => (
+                    <div
+                      key={classroom._id}
+                      className="border border-gray-200 rounded-lg p-4"
+                    >
+                      <div className="flex justify-between items-start mb-2">
+                        <h4 className="font-medium text-gray-900">
+                          {classroom.name}
+                        </h4>
+                        <span
+                          className={`text-xs px-2 py-1 rounded-full ${
+                            classroom.isAvailable
+                              ? "bg-green-100 text-green-800"
+                              : "bg-red-100 text-red-800"
+                          }`}
+                        >
+                          {classroom.isAvailable ? "Available" : "Occupied"}
+                        </span>
+                      </div>
+                      <div className="text-sm text-gray-600 space-y-1">
+                        <p>
+                          <strong>Type:</strong> {classroom.type}
+                        </p>
+                        <p>
+                          <strong>Capacity:</strong> {classroom.capacity}
+                        </p>
+                        <p>
+                          <strong>Location:</strong> {classroom.location}
+                        </p>
+                        <p>
+                          <strong>Equipment:</strong>{" "}
+                          {classroom.equipment.join(", ")}
+                        </p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Subject Constraints */}
+              <div className="bg-white border border-gray-200 rounded-lg p-6">
+                <h3 className="text-lg font-semibold text-gray-900 mb-4">
+                  Subject Constraints & Requirements
+                </h3>
+                <div className="space-y-4">
+                  {mockSubjectConstraints.map((constraint) => (
+                    <div
+                      key={constraint.subjectId}
+                      className="border border-gray-200 rounded-lg p-4"
+                    >
+                      <h4 className="font-medium text-gray-900 mb-2">
+                        {constraint.subjectName}
+                      </h4>
+                      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm text-gray-600">
+                        <div>
+                          <strong>Lecture Hours:</strong>{" "}
+                          {constraint.lectureHours}
+                        </div>
+                        <div>
+                          <strong>Lab Hours:</strong> {constraint.labHours}
+                        </div>
+                        <div>
+                          <strong>Preferred Days:</strong>{" "}
+                          {constraint.preferredDays.join(", ")}
+                        </div>
+                        <div>
+                          <strong>Time Slots:</strong>{" "}
+                          {constraint.preferredTimeSlots.join(", ")}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {activeTab === "generator" && (
+            <div className="space-y-6">
+              <div className="bg-gradient-to-r from-blue-500 to-blue-600 p-6 rounded-lg text-white">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h3 className="text-xl font-semibold mb-2">
+                      Automatic Timetable Generator
+                    </h3>
+                    <p className="text-blue-100">
+                      AI-powered algorithm to create clash-free, optimized
+                      schedules
+                    </p>
+                  </div>
+                  <Zap className="w-12 h-12 text-blue-200" />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                <div className="bg-white border border-gray-200 rounded-lg p-6">
+                  <h4 className="font-semibold text-gray-900 mb-4">
+                    Generation Settings
+                  </h4>
+                  <div className="space-y-4">
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-2">
+                        Optimization Level
+                      </label>
+                      <select className="w-full border border-gray-300 rounded-md px-3 py-2">
+                        <option>Basic (Fast)</option>
+                        <option>Standard (Balanced)</option>
+                        <option>Advanced (Thorough)</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-2">
+                        Conflict Resolution
+                      </label>
+                      <select className="w-full border border-gray-300 rounded-md px-3 py-2">
+                        <option>Auto-resolve conflicts</option>
+                        <option>Flag conflicts for manual review</option>
+                        <option>Strict adherence to constraints</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="flex items-center">
+                        <input type="checkbox" className="mr-2" />
+                        <span className="text-sm text-gray-700">
+                          Include substitute teachers
+                        </span>
+                      </label>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="bg-white border border-gray-200 rounded-lg p-6">
+                  <h4 className="font-semibold text-gray-900 mb-4">
+                    Generation Status
+                  </h4>
+                  <div className="space-y-4">
+                    <div className="flex items-center justify-between">
+                      <span className="text-sm text-gray-600">
+                        Faculty Assignment
+                      </span>
+                      <CheckCircle className="w-5 h-5 text-green-500" />
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-sm text-gray-600">
+                        Classroom Allocation
+                      </span>
+                      <CheckCircle className="w-5 h-5 text-green-500" />
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-sm text-gray-600">
+                        Conflict Resolution
+                      </span>
+                      <CheckCircle className="w-5 h-5 text-green-500" />
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-sm text-gray-600">
+                        Optimization
+                      </span>
+                      <div className="w-5 h-5 border-2 border-blue-500 border-t-transparent rounded-full animate-spin"></div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="bg-white border border-gray-200 rounded-lg p-6">
+                  <h4 className="font-semibold text-gray-900 mb-4">
+                    Quick Actions
+                  </h4>
+                  <div className="space-y-3">
+                    <button className="w-full bg-blue-600 text-white py-2 px-4 rounded-md hover:bg-blue-700 flex items-center justify-center gap-2">
+                      <Zap className="w-4 h-4" />
+                      Generate Timetable
+                    </button>
+                    <button className="w-full bg-gray-600 text-white py-2 px-4 rounded-md hover:bg-gray-700 flex items-center justify-center gap-2">
+                      <RefreshCw className="w-4 h-4" />
+                      Regenerate
+                    </button>
+                    <button className="w-full bg-green-600 text-white py-2 px-4 rounded-md hover:bg-green-700 flex items-center justify-center gap-2">
+                      <Save className="w-4 h-4" />
+                      Save Draft
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {activeTab === "timetable" && (
+            <div className="space-y-6">
+              {/* Filters and Controls */}
+              <div className="bg-white border border-gray-200 rounded-lg p-4">
+                <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+                  <div className="relative">
+                    <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 w-4 h-4" />
+                    <input
+                      type="text"
+                      placeholder="Search timetable..."
+                      value={search}
+                      onChange={(e) => setSearch(e.target.value)}
+                      className="w-full pl-10 pr-4 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                    />
+                  </div>
+                  <select
+                    value={filterDay}
+                    onChange={(e) => setFilterDay(e.target.value)}
+                    className="px-4 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                  >
+                    <option value="">All Days</option>
+                    {days.map((day) => (
+                      <option key={day} value={day}>
+                        {day}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    value={filterFaculty}
+                    onChange={(e) => setFilterFaculty(e.target.value)}
+                    className="px-4 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                  >
+                    <option value="">All Faculty</option>
+                    {mockFacultyAvailability.map((faculty) => (
+                      <option key={faculty.facultyId} value={faculty.facultyId}>
+                        {faculty.facultyName}
+                      </option>
+                    ))}
+                  </select>
+                  <div className="flex gap-2">
+                    <button
+                      onClick={() => setViewMode("grid")}
+                      className={`p-2 rounded ${
+                        viewMode === "grid"
+                          ? "bg-blue-100 text-blue-600"
+                          : "text-gray-600"
+                      }`}
+                    >
+                      <Grid className="w-4 h-4" />
+                    </button>
+                    <button
+                      onClick={() => setViewMode("list")}
+                      className={`p-2 rounded ${
+                        viewMode === "list"
+                          ? "bg-blue-100 text-blue-600"
+                          : "text-gray-600"
+                      }`}
+                    >
+                      <List className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Timetable Grid View */}
+              {viewMode === "grid" ? (
+                <div className="bg-white border border-gray-200 rounded-lg overflow-hidden">
+                  <div className="overflow-x-auto">
+                    <table className="w-full">
+                      <thead className="bg-gray-50">
+                        <tr>
+                          <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">
+                            Time
+                          </th>
+                          {days.map((day) => (
+                            <th
+                              key={day}
+                              className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase"
+                            >
+                              {day}
+                            </th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody className="bg-white divide-y divide-gray-200">
+                        {timeSlots.map((timeSlot) => (
+                          <tr key={timeSlot}>
+                            <td className="px-4 py-3 text-sm font-medium text-gray-900">
+                              {timeSlot}
+                            </td>
+                            {days.map((day) => {
+                              const entry = mockTimetableEntries.find(
+                                (e) => e.day === day && e.timeSlot === timeSlot
+                              );
+                              return (
+                                <td
+                                  key={`${day}-${timeSlot}`}
+                                  className="px-4 py-3"
+                                >
+                                  {entry ? (
+                                    <div
+                                      className={`p-2 rounded text-xs ${
+                                        entry.type === "Lecture"
+                                          ? "bg-blue-100 text-blue-800"
+                                          : entry.type === "Lab"
+                                          ? "bg-green-100 text-green-800"
+                                          : "bg-purple-100 text-purple-800"
+                                      }`}
+                                    >
+                                      <div className="font-medium">
+                                        {entry.subject}
+                                      </div>
+                                      <div>{entry.faculty}</div>
+                                      <div>{entry.classroom}</div>
+                                      {entry.isSubstituted && (
+                                        <div className="text-orange-600">
+                                          Sub: {entry.substituteFaculty}
+                                        </div>
+                                      )}
+                                    </div>
+                                  ) : (
+                                    <div className="text-gray-400 text-xs">
+                                      Free
+                                    </div>
+                                  )}
+                                </td>
+                              );
+                            })}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              ) : (
+                /* List View */
+                <div className="space-y-4">
+                  {filteredTimetableEntries.map((entry) => (
+                    <div
+                      key={entry._id}
+                      className="bg-white border border-gray-200 rounded-lg p-4"
+                    >
+                      <div className="flex justify-between items-start">
+                        <div className="flex-1">
+                          <div className="flex items-center gap-3 mb-2">
+                            <h3 className="text-lg font-semibold text-gray-900">
+                              {entry.subject}
+                            </h3>
+                            <span className="bg-blue-100 text-blue-800 text-xs font-medium px-2 py-1 rounded-full">
+                              {entry.subjectCode}
+                            </span>
+                            <span
+                              className={`text-xs font-medium px-2 py-1 rounded-full ${
+                                entry.type === "Lecture"
+                                  ? "bg-blue-100 text-blue-800"
+                                  : entry.type === "Lab"
+                                  ? "bg-green-100 text-green-800"
+                                  : "bg-purple-100 text-purple-800"
+                              }`}
+                            >
+                              {entry.type}
+                            </span>
+                            {entry.isSubstituted && (
+                              <span className="bg-orange-100 text-orange-800 text-xs font-medium px-2 py-1 rounded-full">
+                                Substituted
+                              </span>
+                            )}
+                          </div>
+                          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm text-gray-600 mb-3">
+                            <div className="flex items-center gap-2">
+                              <Calendar className="w-4 h-4" />
+                              <span>{entry.day}</span>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <Clock className="w-4 h-4" />
+                              <span>{entry.timeSlot}</span>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <Users className="w-4 h-4" />
+                              <span>{entry.faculty}</span>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <Building className="w-4 h-4" />
+                              <span>{entry.classroom}</span>
+                            </div>
+                          </div>
+                          <div className="text-sm text-gray-600">
+                            <p>
+                              <strong>Batch:</strong> {entry.batch} -{" "}
+                              {entry.section}
+                            </p>
+                            {entry.isSubstituted && (
+                              <p>
+                                <strong>Substitute:</strong>{" "}
+                                {entry.substituteFaculty}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                        <div className="flex gap-2">
+                          <button className="text-blue-600 hover:text-blue-900 p-2">
+                            <Eye className="w-4 h-4" />
+                          </button>
+                          <button className="text-green-600 hover:text-green-900 p-2">
+                            <Edit className="w-4 h-4" />
+                          </button>
+                          <button className="text-red-600 hover:text-red-900 p-2">
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {activeTab === "substitutions" && (
+            <div className="space-y-6">
+              <div className="bg-white border border-gray-200 rounded-lg p-6">
+                <h3 className="text-lg font-semibold text-gray-900 mb-4">
+                  Substitution Management
+                </h3>
+                <div className="space-y-4">
+                  {mockSubstitutions.map((substitution) => (
+                    <div
+                      key={substitution._id}
+                      className="border border-gray-200 rounded-lg p-4"
+                    >
+                      <div className="flex justify-between items-start">
+                        <div className="flex-1">
+                          <div className="flex items-center gap-3 mb-2">
+                            <h4 className="font-medium text-gray-900">
+                              {substitution.originalFaculty} →{" "}
+                              {substitution.substituteFaculty}
+                            </h4>
+                            <span
+                              className={`text-xs font-medium px-2 py-1 rounded-full ${
+                                substitution.status === "Approved"
+                                  ? "bg-green-100 text-green-800"
+                                  : substitution.status === "Pending"
+                                  ? "bg-yellow-100 text-yellow-800"
+                                  : "bg-red-100 text-red-800"
+                              }`}
+                            >
+                              {substitution.status}
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm text-gray-600 mb-3">
+                            <div>
+                              <strong>Date:</strong> {substitution.date}
+                            </div>
+                            <div>
+                              <strong>Time:</strong> {substitution.timeSlot}
+                            </div>
+                            <div>
+                              <strong>Subject:</strong> {substitution.subject}
+                            </div>
+                            <div>
+                              <strong>Reason:</strong> {substitution.reason}
+                            </div>
+                          </div>
+                        </div>
+                        {substitution.status === "Pending" && (
+                          <div className="flex gap-2">
+                            <button
+                              onClick={() =>
+                                handleSubstitution(substitution._id, "approve")
+                              }
+                              className="bg-green-600 text-white px-3 py-1 rounded text-sm hover:bg-green-700"
+                            >
+                              Approve
+                            </button>
+                            <button
+                              onClick={() =>
+                                handleSubstitution(substitution._id, "reject")
+                              }
+                              className="bg-red-600 text-white px-3 py-1 rounded text-sm hover:bg-red-700"
+                            >
+                              Reject
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {activeTab === "views" && (
+            <div className="space-y-6">
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+                <div className="bg-white border border-gray-200 rounded-lg p-6">
+                  <div className="flex items-center justify-between mb-4">
+                    <h3 className="font-semibold text-gray-900">
+                      Student View
+                    </h3>
+                    <Users className="w-6 h-6 text-blue-500" />
+                  </div>
+                  <p className="text-sm text-gray-600 mb-4">
+                    Personal schedule for individual students
+                  </p>
+                  <button className="w-full bg-blue-600 text-white py-2 px-4 rounded-md hover:bg-blue-700">
+                    View Student Schedule
+                  </button>
+                </div>
+
+                <div className="bg-white border border-gray-200 rounded-lg p-6">
+                  <div className="flex items-center justify-between mb-4">
+                    <h3 className="font-semibold text-gray-900">
+                      Teacher View
+                    </h3>
+                    <UserCheck className="w-6 h-6 text-green-500" />
+                  </div>
+                  <p className="text-sm text-gray-600 mb-4">
+                    Schedule for specific faculty members
+                  </p>
+                  <button className="w-full bg-green-600 text-white py-2 px-4 rounded-md hover:bg-green-700">
+                    View Teacher Schedule
+                  </button>
+                </div>
+
+                <div className="bg-white border border-gray-200 rounded-lg p-6">
+                  <div className="flex items-center justify-between mb-4">
+                    <h3 className="font-semibold text-gray-900">
+                      Classroom View
+                    </h3>
+                    <Building className="w-6 h-6 text-purple-500" />
+                  </div>
+                  <p className="text-sm text-gray-600 mb-4">
+                    Room-wise schedule and availability
+                  </p>
+                  <button className="w-full bg-purple-600 text-white py-2 px-4 rounded-md hover:bg-purple-700">
+                    View Room Schedule
+                  </button>
+                </div>
+
+                <div className="bg-white border border-gray-200 rounded-lg p-6">
+                  <div className="flex items-center justify-between mb-4">
+                    <h3 className="font-semibold text-gray-900">
+                      Institutional View
+                    </h3>
+                    <CalendarDays className="w-6 h-6 text-orange-500" />
+                  </div>
+                  <p className="text-sm text-gray-600 mb-4">
+                    Master timetable for entire institution
+                  </p>
+                  <button className="w-full bg-orange-600 text-white py-2 px-4 rounded-md hover:bg-orange-700">
+                    View Master Timetable
+                  </button>
+                </div>
+              </div>
+
+              <div className="bg-white border border-gray-200 rounded-lg p-6">
+                <h3 className="text-lg font-semibold text-gray-900 mb-4">
+                  Notification Settings
+                </h3>
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <h4 className="font-medium text-gray-900">
+                        Timetable Changes
+                      </h4>
+                      <p className="text-sm text-gray-600">
+                        Notify when timetable is modified
+                      </p>
+                    </div>
+                    <label className="relative inline-flex items-center cursor-pointer">
+                      <input
+                        type="checkbox"
+                        className="sr-only peer"
+                        defaultChecked
+                      />
+                      <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-blue-300 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600"></div>
+                    </label>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <h4 className="font-medium text-gray-900">
+                        Substitution Alerts
+                      </h4>
+                      <p className="text-sm text-gray-600">
+                        Notify about teacher substitutions
+                      </p>
+                    </div>
+                    <label className="relative inline-flex items-center cursor-pointer">
+                      <input
+                        type="checkbox"
+                        className="sr-only peer"
+                        defaultChecked
+                      />
+                      <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-blue-300 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600"></div>
+                    </label>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <h4 className="font-medium text-gray-900">
+                        Room Conflicts
+                      </h4>
+                      <p className="text-sm text-gray-600">
+                        Alert about classroom double-booking
+                      </p>
+                    </div>
+                    <label className="relative inline-flex items-center cursor-pointer">
+                      <input
+                        type="checkbox"
+                        className="sr-only peer"
+                        defaultChecked
+                      />
+                      <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-blue-300 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600"></div>
+                    </label>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export default TimetablesPage;
